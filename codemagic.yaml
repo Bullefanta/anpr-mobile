@@ -1,0 +1,62 @@
+workflows:
+  anpr-ios-unsigned-ipa:
+    name: Build iOS Unsigned IPA (Codemagic)
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      node: 22
+      xcode: latest
+      cocoapods: default
+      vars:
+        EXPO_NO_TELEMETRY: "1"
+    scripts:
+      - name: Install npm dependencies
+        script: |
+          npm ci
+      - name: Run typecheck and unit tests
+        script: |
+          npx tsc --noEmit
+          npm test
+      - name: Prebuild iOS native project (Expo)
+        script: |
+          npx expo prebuild --platform ios --clean --no-install
+      - name: Install CocoaPods
+        script: |
+          cd ios && pod install
+      - name: Build unsigned Release .app with Xcode
+        script: |
+          WORKSPACE=$(find ios -maxdepth 1 -name "*.xcworkspace" | head -n 1)
+          if [ -z "$WORKSPACE" ]; then
+            echo "ERROR: Could not find .xcworkspace inside ios/"
+            exit 1
+          fi
+          SCHEME=$(basename "$WORKSPACE" .xcworkspace)
+          echo "Building workspace=$WORKSPACE scheme=$SCHEME"
+          xcodebuild \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath ios/build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            DEVELOPMENT_TEAM="" \
+            build
+      - name: Package unsigned .ipa
+        script: |
+          APP_PATH=$(find ios/build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          if [ -z "$APP_PATH" ]; then
+            echo "ERROR: Built .app not found in ios/build/Build/Products/Release-iphoneos"
+            exit 1
+          fi
+          echo "Packaging $APP_PATH"
+          rm -rf build Payload
+          mkdir -p build Payload
+          cp -R "$APP_PATH" Payload/
+          zip -r -y build/ANPR-Sverige-unsigned.ipa Payload
+          ls -lh build/ANPR-Sverige-unsigned.ipa
+    artifacts:
+      - build/ANPR-Sverige-unsigned.ipa
+      - /tmp/xcodebuild_logs/*.log
