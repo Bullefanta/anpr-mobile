@@ -49,3 +49,42 @@ for (const pkgDir of findPackageDirs(nodeModulesDir)) {
 console.log(
   `[patch-nitro-swift] Patched ${patchedCount} occurrence(s) across ${patchedFiles} file(s).`
 );
+
+// Guard react-native-vision-camera-mlkit barcode bridge files when barcodeScanning is disabled.
+const BARCODE_GUARD = '#if MLKIT_BARCODE_SCANNING';
+const barcodeBridgeFiles = [
+  path.join(
+    nodeModulesDir,
+    'react-native-vision-camera-mlkit',
+    'ios',
+    'Bridge',
+    'Hybrid',
+    'BarcodeFormat+toDomain.swift'
+  ),
+  path.join(
+    nodeModulesDir,
+    'react-native-vision-camera-mlkit',
+    'ios',
+    'Bridge',
+    'Hybrid',
+    'BarcodeScannerOptions+toDomain.swift'
+  ),
+];
+
+let guardedBarcodeFiles = 0;
+for (const filePath of barcodeBridgeFiles) {
+  if (!fs.existsSync(filePath)) continue;
+  const content = fs.readFileSync(filePath, 'utf8');
+  if (content.includes(BARCODE_GUARD)) continue;
+
+  fs.writeFileSync(
+    filePath,
+    `${BARCODE_GUARD}\n${content.trimEnd()}\n#endif\n`,
+    'utf8'
+  );
+  guardedBarcodeFiles += 1;
+}
+
+console.log(
+  `[patch-nitro-swift] Guarded ${guardedBarcodeFiles} barcode bridge file(s).`
+);
