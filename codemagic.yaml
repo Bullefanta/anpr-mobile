@@ -13,6 +13,7 @@ workflows:
       - name: Install npm dependencies
         script: |
           npm ci
+          node scripts/patch-nitro-swift.mjs
       - name: Run typecheck and unit tests
         script: |
           npx tsc --noEmit
@@ -25,6 +26,7 @@ workflows:
           cd ios && pod install
       - name: Build unsigned Release .app with Xcode
         script: |
+          set -o pipefail
           WORKSPACE=$(find ios -maxdepth 1 -name "*.xcworkspace" | head -n 1)
           if [ -z "$WORKSPACE" ]; then
             echo "ERROR: Could not find .xcworkspace inside ios/"
@@ -32,6 +34,8 @@ workflows:
           fi
           SCHEME=$(basename "$WORKSPACE" .xcworkspace)
           echo "Building workspace=$WORKSPACE scheme=$SCHEME"
+          mkdir -p /tmp/xcodebuild_logs
+          set +e
           xcodebuild \
             -workspace "$WORKSPACE" \
             -scheme "$SCHEME" \
@@ -43,7 +47,14 @@ workflows:
             CODE_SIGN_IDENTITY="" \
             CODE_SIGN_ENTITLEMENTS="" \
             DEVELOPMENT_TEAM="" \
-            build
+            build 2>&1 | tee /tmp/xcodebuild_logs/anpr-ios.log
+          EXIT_CODE=$?
+          set -e
+          if [ "$EXIT_CODE" -ne 0 ]; then
+            echo "=== XCODE ERROR SUMMARY ==="
+            grep -E "error:|BUILD FAILED" /tmp/xcodebuild_logs/anpr-ios.log | tail -n 60 || true
+            exit "$EXIT_CODE"
+          fi
       - name: Package unsigned .ipa
         script: |
           APP_PATH=$(find ios/build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
